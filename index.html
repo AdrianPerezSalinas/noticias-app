@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Plural">
+  <meta name="referrer" content="no-referrer">
+  <title>Plural · noticias desde varios ángulos</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="barra-fila">
+      <button class="marca" data-ir="#/" aria-label="Ir a hoy">Plural</button>
+      <button class="fecha-actual" id="fechaActual" data-ir="#/dias"></button>
+      <button class="icono" id="botonBuscar" aria-label="Buscar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </button>
+    </div>
+    <div class="buscador" id="buscador" hidden>
+      <input id="campoBuscar" type="search" placeholder="Buscar en los titulares del día" autocomplete="off">
+    </div>
+    <nav class="chips" id="chips" aria-label="Temáticas"></nav>
+  </header>
+
+  <main id="vista" tabindex="-1"></main>
+
+  <nav class="pestanas" aria-label="Secciones">
+    <button data-ir="#/" data-pestana="hoy">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+      <span>Historias</span>
+    </button>
+    <button data-ir="#/dias" data-pestana="dias">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>
+      <span>Hemeroteca</span>
+    </button>
+    <button data-ir="#/ajustes" data-pestana="ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>
+      <span>Ajustes</span>
+    </button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
