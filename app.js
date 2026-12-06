@@ -12,8 +12,11 @@ const SIGNOS = { izquierda: "Izquierda", derecha: "Derecha" };
 const CACHE_DATOS = "plural-datos-v1";
 const AMBITOS = ["Nacional", "Internacional"];
 const TEMAS = ["Política", "Economía", "Sociedad", "Cultura", "Deportes", "Ciencia y tecnología", "Opinión"];
-const PALETA_LINEAS = ["#3b6fb6", "#c0503a", "#5f8f3a", "#8a5cb0", "#c08a2a", "#2f8f86", "#b0487a", "#6b7280"];
+const PALETA_LINEAS = ["#5f8f3a", "#8a5cb0", "#c08a2a", "#2f8f86", "#b0487a", "#6b7280"];
 const COLOR_PENDIENTE = "#a9a39a";
+// Signo de un medio según la encuesta (misma regla que pipeline/noticias/encuesta.py)
+const REGLA_SIGNO = { minVotos: 20, umbral: 0.67 };
+const COLORES_SIGNO = { izquierda: "#c0503a", derecha: "#3b6fb6", neutral: "#a9a39a" };
 
 const estado = {
   ajustes: cargarAjustes(),
@@ -27,6 +30,8 @@ const estado = {
   votos: leerLocal(CLAVE_VOTOS, {}),
   encuesta: null,        // último archivo de resultados leído del repositorio
   msgEncuesta: "",
+  abiertos: new Set(),   // noticias con el texto completo desplegado
+  textos: {},            // idNoticia -> texto completo ya descargado
 };
 
 function leerLocal(clave, defecto) {
@@ -207,6 +212,8 @@ async function sincronizarVotos(intentos = 2) {
     else delete doc.votos[id];
   }
   doc.medios = recuento(doc.votos);
+  doc.signos = Object.fromEntries(Object.entries(doc.medios).map(([m, c]) => [m, signoPorVotos(c.izquierda, c.derecha)]));
+  doc.regla = `${Math.round(REGLA_SIGNO.umbral * 100)} % de al menos ${REGLA_SIGNO.minVotos} votos; si no, neutral`;
   doc.actualizado = new Date().toISOString();
 
   // 3. Escribir
@@ -228,14 +235,35 @@ async function sincronizarVotos(intentos = 2) {
 }
 
 // ------------------------------------------------------- líneas editoriales
+function signoPorVotos(iz, de) {
+  const total = iz + de;
+  if (total < REGLA_SIGNO.minVotos) return "neutral";
+  if (iz / total >= REGLA_SIGNO.umbral) return "izquierda";
+  if (de / total >= REGLA_SIGNO.umbral) return "derecha";
+  return "neutral";
+}
+// Votos del repositorio con los de este móvil aún sin guardar encima
+function votosCombinados() {
+  const votos = { ...(estado.encuesta?.votos || {}) };
+  for (const [id, v] of Object.entries(estado.votos)) {
+    if (v.signo) votos[id] = v; else delete votos[id];
+  }
+  return votos;
+}
 function lineaDe(doc, medio) {
-  const l = (doc.medios?.[medio]?.linea || "").trim();
-  return !l || l.toLowerCase() === "pendiente" ? null : l;
+  const info = doc.medios?.[medio] || {};
+  const l = String(info.linea || "").trim();
+  if (info.linea_fuente === "manual" && l) return l;
+  if (estado.encuesta) {            // cálculo al momento con la encuesta más reciente
+    const c = recuento(votosCombinados())[medio] || { izquierda: 0, derecha: 0 };
+    return signoPorVotos(c.izquierda, c.derecha);
+  }
+  return !l || l.toLowerCase() === "pendiente" ? "neutral" : l;
 }
 function coloresLineas(doc) {
-  const lineas = [...new Set(Object.keys(doc.medios || {}).map((m) => lineaDe(doc, m)).filter(Boolean))].sort();
-  const mapa = {};
-  lineas.forEach((l, i) => { mapa[l] = PALETA_LINEAS[i % PALETA_LINEAS.length]; });
+  const mapa = { ...COLORES_SIGNO };
+  const otras = [...new Set(Object.keys(doc.medios || {}).map((m) => lineaDe(doc, m)))].filter((l) => !mapa[l]).sort();
+  otras.forEach((l, i) => { mapa[l] = PALETA_LINEAS[i % PALETA_LINEAS.length]; });
   return mapa;
 }
 function cobertura(doc, medios) {
@@ -375,6 +403,33 @@ async function vistaHistoria(fecha, id, mantenerScroll = false) {
   }
 }
 
+function textoCompletoHTML(n) {
+  const abierto = estado.abiertos.has(n.id);
+  if (!n.texto) {
+    const motivo = { pago: "Artículo de pago: solo se guarda el resumen.", robots: "El periódico no permite descargar este artículo.",
+      corto: "No se pudo extraer el texto del artículo.", error: "No se pudo descargar el artículo." }[n.texto_estado]
+      || "El texto completo se descargará en la próxima actualización.";
+    return `<p class="sin-texto">${esc(motivo)}</p>`;
+  }
+  const t = estado.textos[n.id];
+  const cuerpo = !abierto ? "" : t === undefined ? '<p class="cargando-texto">Cargando…</p>'
+    : t === null ? '<p class="sin-texto">No se pudo cargar el texto. Inténtalo de nuevo con conexión.</p>'
+    : `<div class="texto-completo">${t.split(/\n+/).filter(Boolean).map((p) => `<p>${esc(p)}</p>`).join("")}</div>`;
+  return `${cuerpo}<button class="desplegar" data-texto="${esc(n.id)}" aria-expanded="${abierto}">
+    ${abierto ? "Ocultar texto completo" : "Leer la noticia completa"}</button>`;
+}
+
+async function abrirTexto(n, repintar) {
+  if (estado.abiertos.has(n.id)) { estado.abiertos.delete(n.id); repintar(); return; }
+  estado.abiertos.add(n.id);
+  if (estado.textos[n.id]) { repintar(); return; }
+  delete estado.textos[n.id];
+  repintar();
+  try { estado.textos[n.id] = (await obtener(n.texto)).texto || null; }
+  catch { estado.textos[n.id] = null; }
+  repintar();
+}
+
 function versionHTML(doc, n, i, colores) {
   const url = urlSegura(n.url);
   const voto = estado.votos[n.id]?.signo;
@@ -387,6 +442,7 @@ function versionHTML(doc, n, i, colores) {
       </div>
       <h3>${esc(n.titular)}</h3>
       ${n.resumen ? `<p>${esc(n.resumen)}</p>` : ""}
+      ${textoCompletoHTML(n)}
       <div class="encuesta" role="group" aria-label="Signo político que atribuyes a esta versión">
         <span class="encuesta-pregunta">¿Qué signo le atribuyes?</span>
         ${Object.entries(SIGNOS).map(([k, txt]) =>
@@ -406,11 +462,12 @@ function versionHTML(doc, n, i, colores) {
     <div class="version-cab">
       <span class="version-medio">${esc(m.nombre || n.medio)}</span>
       <span class="version-meta">${esc(m.pais || "")} · ${hora(n.publicado)}</span>
-      <span class="pastilla">${esc(linea || "línea sin asignar")}</span>
+      <span class="pastilla" style="color:${colores[linea] || COLOR_PENDIENTE}">${esc(linea)}${doc.medios?.[n.medio]?.linea_fuente === "manual" ? "" : " · encuesta"}</span>
       ${n.tema === "Opinión" ? '<span class="pastilla">Opinión</span>' : ""}
     </div>
     <h3>${esc(n.titular)}</h3>
     ${n.resumen ? `<p>${esc(n.resumen)}</p>` : ""}
+    ${textoCompletoHTML(n)}
     ${estado.ajustes.ocultarFuentes ? `<div class="voto-final">${voto ? `Tu voto antes de revelar: <strong>${SIGNOS[voto]}</strong>` : "Sin voto antes de revelar"}</div>` : ""}
     ${url ? `<a class="leer" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Leer en ${esc(m.nombre || n.medio)} ↗</a>` : ""}
   </section>`;
@@ -493,7 +550,7 @@ async function vistaAjustes() {
 
     <div class="seccion-titulo">Medios</div>
     ${doc ? `<div class="lista">${Object.entries(doc.medios || {}).map(([id, m]) => `
-      <label class="medio-fila"><span>${esc(m.nombre)}<br><small>${esc(m.pais)} · ${esc(lineaDe(doc, id) || "línea sin asignar")}</small></span>
+      <label class="medio-fila"><span>${esc(m.nombre)}<br><small>${esc(m.pais)} · ${esc(lineaDe(doc, id))}</small></span>
       <input type="checkbox" data-medio="${esc(id)}" ${a.ocultos.includes(id) ? "" : "checked"}></label>`).join("")}</div>`
       : '<p class="ayuda">Abre primero un día para ver la lista de medios.</p>'}
 
@@ -561,22 +618,27 @@ async function vistaAjustes() {
 function pintarEncuesta() {
   const caja = $("#encuesta");
   if (!caja) return;
-  // Votos del repositorio + votos de este móvil aún sin guardar
-  const votos = { ...(estado.encuesta?.votos || {}) };
-  for (const [id, v] of Object.entries(estado.votos)) {
-    if (v.signo) votos[id] = v; else delete votos[id];
-  }
-  const tabla = recuento(votos);
+  const tabla = recuento(votosCombinados());
   const nombres = {};
   Object.values(estado.docs).forEach((d) => Object.entries(d.medios || {}).forEach(([k, m]) => { nombres[k] = m.nombre; }));
-  const filas = Object.entries(tabla).sort((x, y) => (y[1].izquierda + y[1].derecha) - (x[1].izquierda + x[1].derecha));
+  Object.keys(nombres).forEach((m) => { tabla[m] ??= { izquierda: 0, derecha: 0 }; });
+  const filas = Object.entries(tabla).sort((x, y) => (y[1].izquierda + y[1].derecha) - (x[1].izquierda + x[1].derecha)
+    || (nombres[x[0]] || x[0]).localeCompare(nombres[y[0]] || y[0]));
   const pend = votosPendientes().length;
+  const pct = Math.round(REGLA_SIGNO.umbral * 100);
   caja.innerHTML = `
+    <p class="ayuda" style="margin:0 0 8px">Un medio es <strong>izquierda</strong> o <strong>derecha</strong> cuando ese signo
+      reúne al menos el ${pct} % de los votos y hay al menos ${REGLA_SIGNO.minVotos} votos. Si no, es <strong>neutral</strong>.</p>
     ${filas.length ? `<div class="lista">${filas.map(([m, c]) => {
       const total = c.izquierda + c.derecha;
-      return `<div><span><strong>${esc(nombres[m] || m)}</strong><br><small>${total} ${total === 1 ? "voto" : "votos"}</small></span>
+      const s = signoPorVotos(c.izquierda, c.derecha);
+      const faltan = REGLA_SIGNO.minVotos - total;
+      const detalle = faltan > 0 ? `faltan ${faltan} votos para clasificar`
+        : `izq. ${Math.round((100 * c.izquierda) / total)} % · der. ${Math.round((100 * c.derecha) / total)} %`;
+      return `<div><span><strong>${esc(nombres[m] || m)}</strong><br><small>${total} ${total === 1 ? "voto" : "votos"} · ${detalle}</small></span>
         <span class="resultado">
-          <span class="barra-voto" aria-hidden="true"><i class="i" style="width:${(100 * c.izquierda) / total}%"></i><i class="d" style="width:${(100 * c.derecha) / total}%"></i></span>
+          <span class="signo-medio" style="color:${COLORES_SIGNO[s]}">${s}</span>
+          <span class="barra-voto" aria-hidden="true"><i class="i" style="width:${total ? (100 * c.izquierda) / total : 0}%"></i><i class="d" style="width:${total ? (100 * c.derecha) / total : 0}%"></i></span>
           <small>Izq. ${c.izquierda} · Der. ${c.derecha}</small></span></div>`;
     }).join("")}</div>` : '<p class="ayuda" style="margin:0">Todavía no hay votos. Vota en cada noticia antes de revelar su fuente.</p>'}
     <p class="ayuda" style="margin:8px 0">${pend ? `${pend} voto(s) pendientes de guardar en el repositorio.` : "Todos los votos están guardados."}
@@ -630,6 +692,12 @@ document.addEventListener("click", async (ev) => {
   if (botonVoto && art) {
     const n = noticiaDe(botonVoto.closest("[data-noticia]").dataset.noticia);
     if (n) { votar(n, botonVoto.dataset.votar); repintar(); }
+    return;
+  }
+  const botonTexto = ev.target.closest("[data-texto]");
+  if (botonTexto && art) {
+    const n = noticiaDe(botonTexto.dataset.texto);
+    if (n) abrirTexto(n, repintar);
     return;
   }
   const botonRevelar = ev.target.closest("[data-revelar]");
@@ -693,4 +761,5 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 router();
-if (votosPendientes().length) programarSincronizacion(1500);
+// Lee la encuesta del repositorio (y envía los votos pendientes) para calcular el signo de cada medio
+if (puedeGuardarVotos()) setTimeout(() => sincronizarVotos().catch(() => {}), 800);

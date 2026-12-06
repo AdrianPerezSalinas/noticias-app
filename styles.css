@@ -190,3 +190,10 @@ h2.titulo-vista { font-family: var(--serif); font-size: 24px; margin: 6px 0 14px
 .barra-voto .i { background: #c0503a; }
 .barra-voto .d { background: #3b6fb6; }
 code { font-size: 12px; background: var(--linea); padding: 1px 5px; border-radius: 4px; }
+
+/* ---- Texto completo y signo ------------------------------------------- */
+.desplegar { font-size: 14px; font-weight: 600; color: var(--tinta); padding: 8px 12px; border: 1px solid var(--linea); border-radius: 999px; margin: 2px 0 10px; background: var(--papel); }
+.texto-completo { font-family: var(--serif); font-size: 17px; line-height: 1.6; color: var(--tinta); border-top: 1px solid var(--linea); padding-top: 10px; margin-top: 4px; }
+.texto-completo p { color: var(--tinta); font-size: 17px; margin: 0 0 12px; }
+.sin-texto, .cargando-texto { font-size: 13px !important; color: var(--tinta-3) !important; font-style: italic; }
+.signo-medio { font-size: 13px; font-weight: 700; text-transform: capitalize; }

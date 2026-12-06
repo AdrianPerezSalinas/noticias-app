@@ -2,7 +2,7 @@
  * Los datos de noticias los gestiona app.js con su propia caché.
  * Sube VERSION cada vez que cambies los archivos de la app.
  */
-const VERSION = "plural-app-v2";
+const VERSION = "plural-app-v3";
 const ARCHIVOS = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
